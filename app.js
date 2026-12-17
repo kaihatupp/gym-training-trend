@@ -58,7 +58,6 @@ function ensureProfileSeeded() {
       age: null,
       gender: null,
       mealItems: [],
-      squatSettings: { repsPerSet: 20, weightKg: null },
     };
     changed = true;
   } else {
@@ -87,10 +86,8 @@ function ensureProfileSeeded() {
       profile.mealItems = [];
       changed = true;
     }
-    if (!profile.squatSettings || typeof profile.squatSettings !== "object") {
-      profile.squatSettings = { repsPerSet: 20, weightKg: null };
-      changed = true;
-    }
+    // 注: スクワット機能は撤去済み。保存済みのprofile.squatSettingsがあっても消さず、
+    // 無い場合に新しく補完することもしない。
     for (const m of profile.machines) {
       if (m.targetWeightKg === undefined) {
         m.targetWeightKg = null;
@@ -304,7 +301,6 @@ function showView(name) {
   } else if (name === "profile") {
     renderBasicInfo();
     renderCardioList();
-    renderSquatProfileCard();
     renderMachinesList();
     renderMealItemsList();
   }
@@ -314,19 +310,6 @@ function showView(name) {
 
 const machinesList = document.getElementById("machines-list");
 const machineForm = document.getElementById("machine-form");
-const squatRepsPerSetInput = document.getElementById("squatRepsPerSet");
-
-function renderSquatProfileCard() {
-  const profile = ensureProfileSeeded();
-  squatRepsPerSetInput.value = profile.squatSettings.repsPerSet ?? 20;
-}
-
-squatRepsPerSetInput.addEventListener("change", () => {
-  const profile = ensureProfileSeeded();
-  profile.squatSettings.repsPerSet = getNumberOrNull(squatRepsPerSetInput) || 20;
-  saveProfile(profile);
-  renderSquatProfileCard();
-});
 
 function renderMachinesList() {
   const profile = ensureProfileSeeded();
@@ -670,9 +653,7 @@ const stretchDurationInput = document.getElementById("stretchDuration");
 const memoInput = document.getElementById("memo");
 const strengthMachinesEl = document.getElementById("strength-machines");
 const strengthEmptyEl = document.getElementById("strength-empty");
-const squatMorningInput = document.getElementById("squatMorning");
-const squatNoonInput = document.getElementById("squatNoon");
-const squatEveningInput = document.getElementById("squatEvening");
+const cardioDoneInput = document.getElementById("cardioDone");
 
 attachAutoDecimalInput(bodyWeightInput);
 
@@ -725,14 +706,52 @@ function getCardioType() {
 
 // 有酸素運動のタイプ切替時は「そのタイプのいつもの内容に戻す」扱いとし、
 // プロフィールの基本設定値で各欄を上書きする(切替後の個別上書きは従来どおり可能)。
+// 「実施した」がOFFの間は、タイプだけ切り替えて距離・時間は0のままにする
+// (チェックを入れた時点で、その時選ばれているタイプのプロフィール値が入る)。
 form.addEventListener("change", (e) => {
   if (e.target.name !== "cardioType") return;
-  const cardioDefaults = getCardioProfile(e.target.value);
+  if (!cardioDoneInput.checked) return;
+  applyCardioProfileValues(e.target.value);
+});
+
+function applyCardioProfileValues(type) {
+  const cardioDefaults = getCardioProfile(type);
   distanceKmInput.value = cardioDefaults.distanceKm ?? "";
   durationMinInput.value = cardioDefaults.durationMin ?? "";
   inclineInput.checked = Boolean(cardioDefaults.incline);
   isRunWalkComboInput.checked = Boolean(cardioDefaults.isRunWalkCombo);
+}
+
+function applyCardioOffValues() {
+  distanceKmInput.value = "0";
+  durationMinInput.value = "0";
+  inclineInput.checked = false;
+  isRunWalkComboInput.checked = false;
+}
+
+// OFFの間は入力欄を無効化する(入力しても保存されない、という状況を避けるため)。
+function updateCardioFieldsEnabled() {
+  const disabled = !cardioDoneInput.checked;
+  distanceKmInput.disabled = disabled;
+  durationMinInput.disabled = disabled;
+  inclineInput.disabled = disabled;
+  isRunWalkComboInput.disabled = disabled;
+}
+
+// ONにした瞬間は、距離・時間が空か0かにかかわらず、選択中タイプのプロフィール値を入れる
+// (ストレッチで過去に起きた「チェックだけONで時間が空のまま保存→未実施扱い」を避けるため)。
+cardioDoneInput.addEventListener("change", () => {
+  if (cardioDoneInput.checked) {
+    applyCardioProfileValues(getCardioType());
+  } else {
+    applyCardioOffValues();
+  }
+  updateCardioFieldsEnabled();
 });
+
+function isCardioDoneLog(cardio) {
+  return Boolean(cardio && ((cardio.distanceKm || 0) > 0 || (cardio.durationMin || 0) > 0));
+}
 
 // 実施済みかどうかはstretch.durationMinの有無から判定しているため、時間欄が
 // 空のままチェックだけ入れて保存すると保存時にdurationMinがnullになり、次に
@@ -978,31 +997,29 @@ function populateFormForDate(date) {
     durationMinInput.value = existing.cardio.durationMin ?? "";
     inclineInput.checked = Boolean(existing.cardio.incline);
     isRunWalkComboInput.checked = Boolean(existing.cardio.isRunWalkCombo);
+    cardioDoneInput.checked = isCardioDoneLog(existing.cardio);
     stretchDoneInput.checked = Boolean(existing.stretch && existing.stretch.durationMin);
     stretchDurationInput.value = existing.stretch && existing.stretch.durationMin !== null ? existing.stretch.durationMin : "";
     memoInput.value = existing.memo || "";
     renderStrengthMachines(existing.strength ? existing.strength.entries : []);
-    squatMorningInput.checked = existing.squat ? Boolean(existing.squat.morning) : true;
-    squatNoonInput.checked = existing.squat ? Boolean(existing.squat.noon) : true;
-    squatEveningInput.checked = existing.squat ? Boolean(existing.squat.evening) : true;
     populateMealsForLog(existing.meals);
   } else {
     const cardioDefaults = getCardioProfile(templ.cardioType);
     setTextFieldValue(bodyWeightInput, "");
     setCardioType(cardioDefaults.type);
-    distanceKmInput.value = cardioDefaults.distanceKm ?? "";
-    durationMinInput.value = cardioDefaults.durationMin ?? "";
-    inclineInput.checked = Boolean(cardioDefaults.incline);
-    isRunWalkComboInput.checked = Boolean(cardioDefaults.isRunWalkCombo);
+    cardioDoneInput.checked = templ.cardioDone;
+    if (templ.cardioDone) {
+      applyCardioProfileValues(cardioDefaults.type);
+    } else {
+      applyCardioOffValues();
+    }
     stretchDoneInput.checked = templ.showStretch;
     stretchDurationInput.value = templ.stretchDurationMin;
     memoInput.value = "";
     renderStrengthMachines(null);
-    squatMorningInput.checked = true;
-    squatNoonInput.checked = true;
-    squatEveningInput.checked = true;
     populateMealsForLog(null);
   }
+  updateCardioFieldsEnabled();
 
   renderMealSelects();
   updateCalorieEstimate();
@@ -1032,12 +1049,11 @@ function buildDraftFromForm() {
   return {
     cardio: {
       type: getCardioType(),
-      durationMin: getNumberOrNull(durationMinInput),
-      incline: inclineInput.checked,
+      durationMin: cardioDoneInput.checked ? getNumberOrNull(durationMinInput) : 0,
+      incline: cardioDoneInput.checked && inclineInput.checked,
     },
     strength: { entries: strengthEntries },
     stretch: { durationMin: stretchDoneInput.checked ? getNumberOrNull(stretchDurationInput) : null },
-    squat: { morning: squatMorningInput.checked, noon: squatNoonInput.checked, evening: squatEveningInput.checked },
   };
 }
 
@@ -1122,6 +1138,11 @@ form.addEventListener("submit", (e) => {
     });
   }
 
+  // スクワット機能は撤去済みだが、保存済みの記録にsquatフィールドがあれば消さずに引き継ぐ。
+  // (新しく作る記録には書かない)
+  const existingLog = findLog(date);
+  const cardioDone = cardioDoneInput.checked;
+
   const now = new Date().toISOString();
   const newLog = {
     id: makeId(),
@@ -1129,14 +1150,14 @@ form.addEventListener("submit", (e) => {
     bodyWeightKg: getNumberOrNull(bodyWeightInput),
     cardio: {
       type: getCardioType(),
-      distanceKm: getNumberOrNull(distanceKmInput),
-      durationMin: getNumberOrNull(durationMinInput),
-      incline: inclineInput.checked,
-      isRunWalkCombo: isRunWalkComboInput.checked,
+      distanceKm: cardioDone ? getNumberOrNull(distanceKmInput) : 0,
+      durationMin: cardioDone ? getNumberOrNull(durationMinInput) : 0,
+      incline: cardioDone && inclineInput.checked,
+      isRunWalkCombo: cardioDone && isRunWalkComboInput.checked,
     },
     strength: { entries: strengthEntries },
     stretch: { durationMin: stretchDoneInput.checked ? getNumberOrNull(stretchDurationInput) : null },
-    squat: { morning: squatMorningInput.checked, noon: squatNoonInput.checked, evening: squatEveningInput.checked },
+    ...(existingLog && existingLog.squat ? { squat: existingLog.squat } : {}),
     meals: buildMealsFromForm(),
     memo: memoInput.value.trim(),
     createdAt: now,
@@ -1189,13 +1210,6 @@ function summarizeLog(log) {
   }
   if (log.stretch && log.stretch.durationMin) {
     parts.push(`ストレッチ ${log.stretch.durationMin}分`);
-  }
-  if (log.squat && (log.squat.morning || log.squat.noon || log.squat.evening)) {
-    const doneLabels = [];
-    if (log.squat.morning) doneLabels.push("朝");
-    if (log.squat.noon) doneLabels.push("昼");
-    if (log.squat.evening) doneLabels.push("晩");
-    parts.push(`スクワット: ${doneLabels.join("・")}`);
   }
 
   const weight = log.bodyWeightKg !== null && log.bodyWeightKg !== undefined ? log.bodyWeightKg : getReferenceBodyWeightKg();

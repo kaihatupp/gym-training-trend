@@ -1,4 +1,4 @@
-const CACHE_NAME = "gym-training-trend-cache-v24";
+const CACHE_NAME = "gym-training-trend-cache-v25";
 const PRECACHE_FILES = [
   "./",
   "index.html",
